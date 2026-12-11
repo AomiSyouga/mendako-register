@@ -3,6 +3,7 @@ export type PaymentMethod = "cash" | "cashless";
 export type Wallet = {
   id: string;
   name: string;
+  hiddenInGroups?: string[]; // この商品グループでは表示しない
 };
 
 

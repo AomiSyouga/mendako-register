@@ -6,6 +6,9 @@ import { archiveCurrentEvent } from "@/lib/storage";
 import { idbSaveState } from "@/lib/db";
 import { groupOf, type useProductGroups } from "@/lib/productGroups";
 import { GroupPicker } from "@/components/GroupPicker";
+import { SortableCard } from "@/components/SortableCard";
+import { DndContext, closestCenter, PointerSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
+import { SortableContext, rectSortingStrategy, arrayMove } from "@dnd-kit/sortable";
 
 function yen(n: number) {
   return Math.round(n).toLocaleString("ja-JP");
@@ -26,6 +29,8 @@ type Props = {
   ready: boolean;
   pushSync: (stateOverride?: EventState) => Promise<void>;
   productGroups: ReturnType<typeof useProductGroups>;
+  setProducts: (products: Product[]) => void;
+  setWallets: (wallets: Wallet[]) => void;
 };
 
 const TAGS_KEY = "mendako_v0_tags";
@@ -38,9 +43,26 @@ function loadTags(): string[] {
   } catch { return DEFAULT_TAGS; }
 }
 
-export function Register({ wallets, products: allProducts, state, setState, ready, pushSync, productGroups }: Props) {
+export function Register({ wallets, products: allProducts, state, setState, ready, pushSync, productGroups, setProducts, setWallets }: Props) {
   const { groups, current: currentGroup, setCurrent: setCurrentGroup } = productGroups;
   const products = allProducts.filter((p) => groupOf(p) === currentGroup);
+
+  // ===== このグループで表示する人（ウォレット）=====
+  // 売上がある人は、非表示にしていても必ず表示する（お金が見えなくならないように）
+  const walletIdsWithSales = new Set((state?.sales ?? []).map((s) => s.walletId));
+  const isWalletShown = (w: Wallet) => !(w.hiddenInGroups ?? []).includes(currentGroup);
+  const visibleWallets = wallets.filter((w) => isWalletShown(w) || walletIdsWithSales.has(w.id));
+  function toggleWalletShown(id: string) {
+    setWallets(
+      wallets.map((w) => {
+        if (w.id !== id) return w;
+        const hidden = new Set(w.hiddenInGroups ?? []);
+        if (hidden.has(currentGroup)) hidden.delete(currentGroup);
+        else hidden.add(currentGroup);
+        return { ...w, hiddenInGroups: hidden.size ? Array.from(hidden) : undefined };
+      })
+    );
+  }
   const [allTags] = useState<string[]>(loadTags);
   const [payment, setPayment] = useState<PaymentMethod>("cash");
   const [walletId, setWalletId] = useState<string>(wallets[0]?.id ?? "");
@@ -68,9 +90,9 @@ export function Register({ wallets, products: allProducts, state, setState, read
   const [giftForm, setGiftForm] = useState({ fromName: "", content: "", imageDataUrl: "" });
 
   useEffect(() => {
-    if (!walletId && wallets[0]?.id) setWalletId(wallets[0].id);
+    if ((!walletId || !visibleWallets.some((w) => w.id === walletId)) && visibleWallets[0]?.id) setWalletId(visibleWallets[0].id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wallets?.length]);
+  }, [visibleWallets.map((w) => w.id).join(",")]);
 
  // ===== 計算系 =====
 const cartTotal = useMemo(() => cart.reduce((a, c) => a + c.product.price * c.qty, 0), [cart]);
@@ -337,6 +359,111 @@ async function handleClose() {
   const filteredProducts =
     filterTag === "all" ? products : products.filter((p) => p.tags?.includes(filterTag));
 
+  // ===== 並べ替え（ドラッグ&ドロップ）=====
+  const [reorderMode, setReorderMode] = useState(false);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 120, tolerance: 8 } })
+  );
+
+  function handleDragEnd(e: DragEndEvent) {
+    const { active, over } = e;
+    if (!over || active.id === over.id) return;
+    const ids = filteredProducts.map((p) => p.id);
+    const from = ids.indexOf(String(active.id));
+    const to = ids.indexOf(String(over.id));
+    if (from < 0 || to < 0) return;
+    const moved = arrayMove(filteredProducts, from, to);
+    // 表示中の商品が元々いた位置に、新しい順番で入れ直す（他グループの商品は動かさない）
+    const idSet = new Set(ids);
+    let i = 0;
+    const next = allProducts.map((p) => (idSet.has(p.id) ? moved[i++] : p));
+    setProducts(next);
+  }
+
+  const renderCard = (p: Product) => (
+                  <button
+                    onClick={() => { if (!reorderMode) addToCart(p); }}
+                    style={{
+                      padding: "6px",
+                      borderRadius: 10,
+                      fontSize: 11,
+                      background: "rgba(255,255,255,0.06)",
+                      border: "1px solid rgba(220,160,220,0.2)",
+                      color: "white",
+                      cursor: reorderMode ? "grab" : "pointer",
+                      fontFamily: "inherit",
+                      width: "100%",
+                      touchAction: reorderMode ? "none" : undefined,
+                      outline: reorderMode ? "1px dashed rgba(220,160,220,0.5)" : undefined,
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      gap: 4,
+                    }}
+                  >
+                    {p.imageDataUrl ? (
+                      <img
+                        src={p.imageDataUrl}
+                        alt={p.name}
+                        style={{
+                          width: "100%",
+                          aspectRatio: "1/1",
+                          objectFit: "cover",
+                          borderRadius: 6,
+                        }}
+                      />
+                    ) : (
+                      <div
+                        style={{
+                          width: "100%",
+                          aspectRatio: "1/1",
+                          borderRadius: 6,
+                          background: "rgba(220,160,220,0.1)",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          padding: 6,
+                          overflow: "hidden",
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: gridSize === "small" ? 13 : gridSize === "medium" ? 16 : 20,
+                            fontWeight: 800,
+                            textAlign: "center",
+                            lineHeight: 1.3,
+                            color: "rgba(240,200,240,0.9)",
+                            wordBreak: "break-all",
+                            display: "-webkit-box",
+                            WebkitLineClamp: 4,
+                            WebkitBoxOrient: "vertical" as const,
+                            overflow: "hidden",
+                          }}
+                        >
+                          {p.name}
+                        </span>
+                      </div>
+                    )}
+                    <div
+                      style={{
+                        fontSize: 10,
+                        fontWeight: 700,
+                        textAlign: "center",
+                        lineHeight: 1.3,
+                        overflow: "hidden",
+                        display: "-webkit-box",
+                        WebkitLineClamp: 2,
+                        WebkitBoxOrient: "vertical" as const,
+                      }}
+                    >
+                      {p.name}
+                    </div>
+                    <div style={{ fontSize: 10, color: "rgba(220,180,220,0.8)" }}>{yen(p.price)}円</div>
+                  </button>
+  );
+
+
   const gridCols =
     gridSize === "small"
       ? "repeat(4, 1fr)"
@@ -412,7 +539,7 @@ async function handleClose() {
               合計売上：{yen(settleSnapshot.total)}円
             </div>
 
-            {wallets.map((w) => {
+            {visibleWallets.map((w) => {
               const wt = settleSnapshot.byWallet[w.id] ?? { total: 0, cash: 0 };
               const float = (settleSnapshot.cashFloatByWallet ?? state.cashFloatByWallet ?? {})[w.id] ?? 0;
               const theoretical = float + wt.cash;
@@ -968,7 +1095,7 @@ async function handleClose() {
             <div style={{ marginBottom: 12 }}>
               <label style={{ ...labelStyle, marginBottom: 10 }}>釣り銭（ウォレット別）</label>
 
-              {wallets.map((w) => {
+              {visibleWallets.map((w) => {
                 const sales = state.sales ?? [];
                 const cashSales = sales
                   .filter((s) => s.walletId === w.id && s.payment === "cash")
@@ -1027,7 +1154,27 @@ async function handleClose() {
       >
         {/* 左：商品グリッド */}
         <div style={{ ...cardStyle, marginBottom: 0 }}>
-          <div style={{ fontSize: 14, fontWeight: 700, color: "#f0c0f0", marginBottom: 8 }}>商品</div>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+            <div style={{ fontSize: 14, fontWeight: 700, color: "#f0c0f0" }}>
+              商品{reorderMode && <span style={{ fontSize: 12, fontWeight: 400, color: "rgba(220,180,220,0.8)", marginLeft: 8 }}>ドラッグして並べ替え</span>}
+            </div>
+            <button
+              onClick={() => setReorderMode((v) => !v)}
+              style={{
+                padding: "5px 12px",
+                borderRadius: 10,
+                fontSize: 12,
+                fontWeight: reorderMode ? 700 : 400,
+                background: reorderMode ? "rgba(220,100,220,0.4)" : "rgba(255,255,255,0.06)",
+                border: reorderMode ? "1px solid rgba(220,120,220,0.6)" : "1px solid rgba(220,160,220,0.2)",
+                color: "white",
+                cursor: "pointer",
+                fontFamily: "inherit",
+              }}
+            >
+              {reorderMode ? "✓ 完了" : "↕ 並べ替え"}
+            </button>
+          </div>
 
           <div style={{ maxHeight: 520, overflowY: "auto", paddingRight: 2 }}>
             {filteredProducts.length === 0 ? (
@@ -1036,85 +1183,17 @@ async function handleClose() {
               </div>
             ) : (
               <div style={{ display: "grid", gridTemplateColumns: gridCols, gap: 8 }}>
-                {filteredProducts.map((p) => (
-                  <button
-                    key={p.id}
-                    onClick={() => addToCart(p)}
-                    style={{
-                      padding: "6px",
-                      borderRadius: 10,
-                      fontSize: 11,
-                      background: "rgba(255,255,255,0.06)",
-                      border: "1px solid rgba(220,160,220,0.2)",
-                      color: "white",
-                      cursor: "pointer",
-                      fontFamily: "inherit",
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "center",
-                      gap: 4,
-                    }}
-                  >
-                    {p.imageDataUrl ? (
-                      <img
-                        src={p.imageDataUrl}
-                        alt={p.name}
-                        style={{
-                          width: "100%",
-                          aspectRatio: "1/1",
-                          objectFit: "cover",
-                          borderRadius: 6,
-                        }}
-                      />
-                    ) : (
-                      <div
-                        style={{
-                          width: "100%",
-                          aspectRatio: "1/1",
-                          borderRadius: 6,
-                          background: "rgba(220,160,220,0.1)",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          padding: 6,
-                          overflow: "hidden",
-                        }}
-                      >
-                        <span
-                          style={{
-                            fontSize: gridSize === "small" ? 13 : gridSize === "medium" ? 16 : 20,
-                            fontWeight: 800,
-                            textAlign: "center",
-                            lineHeight: 1.3,
-                            color: "rgba(240,200,240,0.9)",
-                            wordBreak: "break-all",
-                            display: "-webkit-box",
-                            WebkitLineClamp: 4,
-                            WebkitBoxOrient: "vertical" as const,
-                            overflow: "hidden",
-                          }}
-                        >
-                          {p.name}
-                        </span>
-                      </div>
-                    )}
-                    <div
-                      style={{
-                        fontSize: 10,
-                        fontWeight: 700,
-                        textAlign: "center",
-                        lineHeight: 1.3,
-                        overflow: "hidden",
-                        display: "-webkit-box",
-                        WebkitLineClamp: 2,
-                        WebkitBoxOrient: "vertical" as const,
-                      }}
-                    >
-                      {p.name}
-                    </div>
-                    <div style={{ fontSize: 10, color: "rgba(220,180,220,0.8)" }}>{yen(p.price)}円</div>
-                  </button>
-                ))}
+                {reorderMode ? (
+                  <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+                    <SortableContext items={filteredProducts.map((p) => p.id)} strategy={rectSortingStrategy}>
+                      {filteredProducts.map((p) => (
+                        <SortableCard key={p.id} id={p.id}>{renderCard(p)}</SortableCard>
+                      ))}
+                    </SortableContext>
+                  </DndContext>
+                ) : (
+                  filteredProducts.map((p) => <div key={p.id}>{renderCard(p)}</div>)
+                )}
               </div>
             )}
           </div>
@@ -1345,7 +1424,7 @@ async function handleClose() {
               </label>
 
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                {wallets.map((w) => {
+                {visibleWallets.map((w) => {
                   const isActive = activeWalletId === w.id;
                   const amount = cartByWallet[w.id];
 
@@ -1466,7 +1545,33 @@ async function handleClose() {
 
       {/* サマリー */}
       <div style={cardStyle}>
-        <div style={{ fontSize: 15, fontWeight: 700, color: "#f0c0f0", marginBottom: 12 }}>サマリー</div>
+        <div style={{ fontSize: 15, fontWeight: 700, color: "#f0c0f0", marginBottom: 8 }}>サマリー</div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginBottom: 12 }}>
+          <span style={{ fontSize: 12, color: "rgba(220,180,220,0.8)" }}>{currentGroup}で表示する人：</span>
+          {wallets.map((w) => {
+            const shown = isWalletShown(w);
+            const locked = !shown && walletIdsWithSales.has(w.id);
+            return (
+              <button
+                key={w.id}
+                onClick={() => toggleWalletShown(w.id)}
+                title={locked ? "売上があるので表示中です" : undefined}
+                style={{
+                  padding: "4px 10px",
+                  borderRadius: 12,
+                  fontSize: 12,
+                  background: shown ? "rgba(220,100,220,0.4)" : "rgba(255,255,255,0.04)",
+                  border: shown ? "1px solid rgba(220,120,220,0.6)" : "1px dashed rgba(220,160,220,0.3)",
+                  color: shown ? "white" : "rgba(200,160,200,0.6)",
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                }}
+              >
+                {shown ? "✓ " : ""}{w.name}
+              </button>
+            );
+          })}
+        </div>
         <div style={{ fontSize: 24, fontWeight: 700, marginBottom: 8, color: "#f8d8f8", textShadow: "0 0 15px rgba(220,100,220,0.4)" }}>
           合計：{yen(totals.total)}円
         </div>
@@ -1474,7 +1579,7 @@ async function handleClose() {
           現金：{yen(totals.cashTotal)}円 ／ キャッシュレス：{yen(totals.cashlessTotal)}円
         </div>
 
-        {wallets.map((w) => {
+        {visibleWallets.map((w) => {
           const wt = totals.byWallet[w.id] ?? { total: 0, cash: 0 };
           const float = (state.cashFloatByWallet ?? {})[w.id] ?? 0;
           const theoretical = float + wt.cash;

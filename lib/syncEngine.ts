@@ -14,10 +14,12 @@ async function upsertTable(
   userId: string,
   data: unknown
 ): Promise<void> {
-  await supabase.from(table).upsert(
+  const { error } = await supabase.from(table).upsert(
     { user_id: userId, data, updated_at: new Date().toISOString() },
     { onConflict: "user_id" }
   );
+  // 失敗を呼び出し元に伝える（保存表示・再送のため）
+  if (error) throw error;
 }
 
 /** archivedEventsをidで重複排除してマージ（aを優先、順序保持） */

@@ -9,13 +9,14 @@ import { TabSettings } from "@/components/TabSettings";
 
 import { useLocalStore } from "@/lib/useLocalStore";
 import { useProductGroups } from "@/lib/productGroups";
+import { SaveIndicator } from "@/components/SaveIndicator";
 
 type TabId = "register" | "products" | "history" | "settings";
 
 export default function Home() {
   const [activeTab, setActiveTab] = useState<TabId>("register");
 
-  const { state, setState, wallets, setWallets, products, setProducts, ready, pushSync } = useLocalStore();
+  const { state, setState, wallets, setWallets, products, setProducts, ready, pushSync, saveStatus } = useLocalStore();
   const productGroups = useProductGroups(products);
 
   const tabs = useMemo(
@@ -53,6 +54,7 @@ export default function Home() {
   <img src="/mendako-register.png" alt="" style={{ width: 28, height: 28, objectFit: "contain", verticalAlign: "middle", marginRight: 6 }} />
   めんだこれじ v0.1 🌊
 </div>
+          <SaveIndicator status={saveStatus} />
         </header>
 
         <nav className="tab-nav glass">
@@ -78,6 +80,8 @@ export default function Home() {
               ready={ready}
               pushSync={pushSync}
               productGroups={productGroups}
+              setProducts={setProducts}
+              setWallets={setWallets}
             />
           )}
 

@@ -25,8 +25,23 @@ const DEFAULT_STATE: EventState = {
   archivedEvents: [],
 };
 
+export type SaveStatus = {
+  kind: "idle" | "saving" | "cloud" | "local";
+  at: number | null; // 最後に保存できた時刻
+};
+
 export function useLocalStore() {
   const [ready, setReady] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>({ kind: "idle", at: null });
+
+  // 端末保存（IndexedDB）とクラウド送信の結果を表示用にまとめる
+  const trackSave = useCallback((local: Promise<unknown>, cloud: Promise<unknown> | null) => {
+    setSaveStatus((s) => ({ ...s, kind: "saving" }));
+    local
+      .then(() => (cloud ? cloud.then(() => "cloud" as const, () => "local" as const) : ("local" as const)))
+      .then((kind) => setSaveStatus({ kind, at: Date.now() }))
+      .catch(() => setSaveStatus((s) => ({ ...s, kind: "local" })));
+  }, []);
   const [state, setState_] = useState<EventState>(DEFAULT_STATE);
   const [wallets, setWallets_] = useState<Wallet[]>([]);
   const [products, setProducts_] = useState<Product[]>([]);
@@ -57,7 +72,9 @@ export function useLocalStore() {
     try {
       // walletsRef/productsRefを直接渡す（IDB読み込みに依存しない）
       await pushToSupabase(uid, undefined, walletsRef.current, productsRef.current);
+      setSaveStatus({ kind: "cloud", at: Date.now() });
     } catch {
+      setSaveStatus((s) => ({ kind: "local", at: s.at ?? Date.now() }));
       // 失敗したら次回また送る
       pendingRef.current = true;
     } finally {
@@ -166,7 +183,12 @@ export function useLocalStore() {
   // state（売上など頻繁に変わるもの）はuseEffectで保存
   useEffect(() => {
     if (!ready) return;
-    idbSaveState(state).catch(() => {});
+    idbSaveState(state)
+      .then(() => {
+        // ログインしていなければ端末保存で完了（ログイン中はautoSyncがクラウド結果を反映）
+        if (!userIdRef.current) setSaveStatus({ kind: "local", at: Date.now() });
+      })
+      .catch(() => {});
   }, [ready, state]);
   // wallets/productsはsetWallets/setProductsが直接IDB保存するのでuseEffectは不要
   // （useEffectで空配列を書くとnullチェックが壊れ、新デバイスでpullがスキップされる）
@@ -228,9 +250,8 @@ export function useLocalStore() {
       walletsRef.current = next;
       setWallets_(next);
       // IDB保存とpushを切り離す（IDB失敗でもpushは必ず実行）
-      idbSaveWallets(next).catch(() => {});
       const uid = userIdRef.current;
-      if (uid) pushWalletsToSupabase(uid, next).catch(() => {});
+      trackSave(idbSaveWallets(next), uid ? pushWalletsToSupabase(uid, next) : null);
     },
     []
   );
@@ -241,9 +262,8 @@ export function useLocalStore() {
       productsRef.current = next;
       setProducts_(next);
       // IDB保存とpushを切り離す（IDB失敗でもpushは必ず実行）
-      idbSaveProducts(next).catch(() => {});
       const uid = userIdRef.current;
-      if (uid) pushProductsToSupabase(uid, next).catch(() => {});
+      trackSave(idbSaveProducts(next), uid ? pushProductsToSupabase(uid, next) : null);
     },
     []
   );
@@ -267,5 +287,6 @@ export function useLocalStore() {
     products,
     setProducts,
     pushSync,
+    saveStatus,
   };
 }
