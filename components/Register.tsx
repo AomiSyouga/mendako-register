@@ -47,22 +47,15 @@ export function Register({ wallets, products: allProducts, state, setState, read
   const { groups, current: currentGroup, setCurrent: setCurrentGroup } = productGroups;
   const products = allProducts.filter((p) => groupOf(p) === currentGroup);
 
-  // ===== このグループで表示する人（ウォレット）=====
-  // 売上がある人は、非表示にしていても必ず表示する（お金が見えなくならないように）
+  // ===== このグループで使う人（ウォレット）=====
+  // 商品に紐づいている人だけを出す。売上がある人は必ず出す（お金が見えなくならないように）
+  // グループに商品がまだ無いときは全員出す
   const walletIdsWithSales = new Set((state?.sales ?? []).map((s) => s.walletId));
-  const isWalletShown = (w: Wallet) => !(w.hiddenInGroups ?? []).includes(currentGroup);
-  const visibleWallets = wallets.filter((w) => isWalletShown(w) || walletIdsWithSales.has(w.id));
-  function toggleWalletShown(id: string) {
-    setWallets(
-      wallets.map((w) => {
-        if (w.id !== id) return w;
-        const hidden = new Set(w.hiddenInGroups ?? []);
-        if (hidden.has(currentGroup)) hidden.delete(currentGroup);
-        else hidden.add(currentGroup);
-        return { ...w, hiddenInGroups: hidden.size ? Array.from(hidden) : undefined };
-      })
-    );
-  }
+  const walletIdsWithProducts = new Set(products.map((p) => p.walletId));
+  const visibleWallets =
+    products.length === 0
+      ? wallets
+      : wallets.filter((w) => walletIdsWithProducts.has(w.id) || walletIdsWithSales.has(w.id));
   const [allTags] = useState<string[]>(loadTags);
   const [payment, setPayment] = useState<PaymentMethod>("cash");
   const [walletId, setWalletId] = useState<string>(wallets[0]?.id ?? "");
@@ -1093,14 +1086,12 @@ async function handleClose() {
             </div>
 
             <div style={{ marginBottom: 12 }}>
-              <label style={{ ...labelStyle, marginBottom: 4 }}>使う人と釣り銭（{currentGroup}）</label>
+              <label style={{ ...labelStyle, marginBottom: 4 }}>釣り銭（{currentGroup}）</label>
               <div style={{ fontSize: 12, color: "rgba(200,160,200,0.6)", marginBottom: 10 }}>
-                「使う」にした人だけが、会計とサマリーに出ます
+                このグループの商品に紐づいている人だけが出ます
               </div>
 
-              {wallets.map((w) => {
-                const shown = isWalletShown(w);
-                const locked = !shown && walletIdsWithSales.has(w.id);
+              {visibleWallets.map((w) => {
                 const sales = state.sales ?? [];
                 const cashSales = sales
                   .filter((s) => s.walletId === w.id && s.payment === "cash")
@@ -1119,28 +1110,9 @@ async function handleClose() {
                       borderRadius: 12,
                     }}
                   >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: shown || locked ? 6 : 0 }}>
-                      <div style={{ fontSize: 13, fontWeight: 700, color: shown ? "#f0c0f0" : "rgba(200,160,200,0.5)" }}>
-                        {w.name}
-                        {locked && <span style={{ fontSize: 11, fontWeight: 400, marginLeft: 6 }}>（売上があるので表示中）</span>}
-                      </div>
-                      <button
-                        onClick={() => toggleWalletShown(w.id)}
-                        style={{
-                          padding: "4px 12px",
-                          borderRadius: 12,
-                          fontSize: 12,
-                          background: shown ? "rgba(220,100,220,0.4)" : "rgba(255,255,255,0.04)",
-                          border: shown ? "1px solid rgba(220,120,220,0.6)" : "1px dashed rgba(220,160,220,0.3)",
-                          color: shown ? "white" : "rgba(200,160,200,0.7)",
-                          cursor: "pointer",
-                          fontFamily: "inherit",
-                        }}
-                      >
-                        {shown ? "✓ 使う" : "使わない"}
-                      </button>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: "#f0c0f0", marginBottom: 6 }}>
+                      {w.name}
                     </div>
-                    {(shown || locked) && (
                     <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                       <input
                         style={{ ...inputStyle, fontSize: 14, padding: "8px 12px" }}
@@ -1153,7 +1125,6 @@ async function handleClose() {
                         理論残高：<span style={{ color: "white", fontWeight: 700 }}>{yen(theoretical)}円</span>
                       </div>
                     </div>
-                    )}
                   </div>
                 );
               })}
