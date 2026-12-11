@@ -4,6 +4,8 @@ import { useMemo, useState, useEffect, type ChangeEvent, type CSSProperties } fr
 import { type PaymentMethod, type Sale, type Wallet, type Product, type ProductTag, type Gift, type LineDiscount, type CartDiscount, type EventState } from "@/lib/types";
 import { archiveCurrentEvent } from "@/lib/storage";
 import { idbSaveState } from "@/lib/db";
+import { groupOf, type useProductGroups } from "@/lib/productGroups";
+import { GroupPicker } from "@/components/GroupPicker";
 
 function yen(n: number) {
   return Math.round(n).toLocaleString("ja-JP");
@@ -23,6 +25,7 @@ type Props = {
   setState: (updater: EventState | ((prev: EventState) => EventState)) => void;
   ready: boolean;
   pushSync: (stateOverride?: EventState) => Promise<void>;
+  productGroups: ReturnType<typeof useProductGroups>;
 };
 
 const TAGS_KEY = "mendako_v0_tags";
@@ -35,7 +38,9 @@ function loadTags(): string[] {
   } catch { return DEFAULT_TAGS; }
 }
 
-export function Register({ wallets, products, state, setState, ready, pushSync }: Props) {
+export function Register({ wallets, products: allProducts, state, setState, ready, pushSync, productGroups }: Props) {
+  const { groups, current: currentGroup, setCurrent: setCurrentGroup } = productGroups;
+  const products = allProducts.filter((p) => groupOf(p) === currentGroup);
   const [allTags] = useState<string[]>(loadTags);
   const [payment, setPayment] = useState<PaymentMethod>("cash");
   const [walletId, setWalletId] = useState<string>(wallets[0]?.id ?? "");
@@ -195,6 +200,7 @@ const cartByWallet = useMemo(() => {
       payment,
       walletId: c.product.walletId,
       productId: c.product.id,
+      productName: c.product.name,
       sessionId,
       lineDiscount: c.lineDiscount,
       ...baseCommon,
@@ -1133,6 +1139,12 @@ async function handleClose() {
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           {/* 商品フィルター */}
           <div style={{ ...cardStyle, marginBottom: 0 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: "#f0c0f0" }}>商品グループ</div>
+            </div>
+            <div style={{ marginBottom: 12 }}>
+              <GroupPicker groups={groups} current={currentGroup} onSelect={(g) => { setCurrentGroup(g); setFilterTag("all"); }} size="small" />
+            </div>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
               <div style={{ fontSize: 13, fontWeight: 700, color: "#f0c0f0" }}>商品フィルター</div>
               <div style={{ display: "flex", gap: 4 }}>

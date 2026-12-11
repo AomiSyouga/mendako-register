@@ -67,7 +67,7 @@ export function TabHistory({ wallets, products }: Props) {
         ]);
         continue;
       }
-      const pName = s.productId ? products.find(p => p.id === s.productId)?.name ?? "" : "";
+      const pName = s.productId ? products.find(p => p.id === s.productId)?.name ?? s.productName ?? "" : "";
       rows.push([
         new Date(s.at).toLocaleString(),
         pName,
@@ -98,11 +98,11 @@ export function TabHistory({ wallets, products }: Props) {
     for (const s of ev.sales) {
       if (!s.productId || s.amount < 0) continue;
       const p = products.find(p => p.id === s.productId);
-      if (!p) continue;
+      if (!p && !s.productName) continue;
       if (!productMap[s.productId]) {
         productMap[s.productId] = {
-          name: p.name,
-          walletName: wallets.find(w => w.id === p.walletId)?.name ?? "",
+          name: p?.name ?? s.productName ?? "",
+          walletName: wallets.find(w => w.id === (p?.walletId ?? s.walletId))?.name ?? "",
           qty: 0, total: 0,
         };
       }

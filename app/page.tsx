@@ -8,6 +8,7 @@ import { TabHistory } from "@/components/TabHistory";
 import { TabSettings } from "@/components/TabSettings";
 
 import { useLocalStore } from "@/lib/useLocalStore";
+import { useProductGroups } from "@/lib/productGroups";
 
 type TabId = "register" | "products" | "history" | "settings";
 
@@ -15,6 +16,7 @@ export default function Home() {
   const [activeTab, setActiveTab] = useState<TabId>("register");
 
   const { state, setState, wallets, setWallets, products, setProducts, ready, pushSync } = useLocalStore();
+  const productGroups = useProductGroups(products);
 
   const tabs = useMemo(
     () => [
@@ -75,6 +77,7 @@ export default function Home() {
               setState={setState}
               ready={ready}
               pushSync={pushSync}
+              productGroups={productGroups}
             />
           )}
 
@@ -83,6 +86,7 @@ export default function Home() {
               products={products}
               setProducts={setProducts}
               wallets={wallets}
+              productGroups={productGroups}
             />
           )}
 

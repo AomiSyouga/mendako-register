@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { Product, ProductTag, Wallet } from "@/lib/types";
+import { groupOf, type useProductGroups } from "@/lib/productGroups";
+import { GroupPicker } from "@/components/GroupPicker";
 
 const TAGS_KEY = "mendako_v0_tags";
 const DEFAULT_TAGS = ["ポーチ", "かばん", "アート", "家具", "ボックス", "アクリルキーホルダー", "メガネケース", "カードケース", "財布"];
@@ -18,16 +20,19 @@ type Props = {
   products: Product[];
   setProducts: (products: Product[]) => void;
   wallets: Wallet[];
+  productGroups: ReturnType<typeof useProductGroups>;
 };
 
 function uid() {
   return Math.random().toString(36).slice(2) + Date.now().toString(36);
 }
 
-export function TabProducts({ products, setProducts, wallets }: Props) {
+export function TabProducts({ products, setProducts, wallets, productGroups }: Props) {
+  const { groups, current: currentGroup, setCurrent: setCurrentGroup, addGroup } = productGroups;
+  const shownProducts = products.filter(p => groupOf(p) === currentGroup);
   const [allTags] = useState<string[]>(loadTags);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState({ name: "", price: "", walletId: "", imageDataUrl: "", tags: [] as ProductTag[] });
+  const [form, setForm] = useState({ name: "", price: "", walletId: "", imageDataUrl: "", tags: [] as ProductTag[], group: "" });
 
   const cardStyle: React.CSSProperties = {
     background: "rgba(255,255,255,0.06)",
@@ -58,13 +63,13 @@ export function TabProducts({ products, setProducts, wallets }: Props) {
 
   function openNew() {
     setEditingId("__new__");
-    setForm({ name: "", price: "", walletId: wallets[0]?.id ?? "", imageDataUrl: "", tags: [] });
+    setForm({ name: "", price: "", walletId: wallets[0]?.id ?? "", imageDataUrl: "", tags: [], group: currentGroup });
     setTimeout(() => window.scrollTo({ top: 0, behavior: "smooth" }), 50);
   }
 
   function openEdit(p: Product) {
     setEditingId(p.id);
-    setForm({ name: p.name, price: String(p.price), walletId: p.walletId, imageDataUrl: p.imageDataUrl ?? "", tags: p.tags ?? [] });
+    setForm({ name: p.name, price: String(p.price), walletId: p.walletId, imageDataUrl: p.imageDataUrl ?? "", tags: p.tags ?? [], group: groupOf(p) });
     setTimeout(() => window.scrollTo({ top: 0, behavior: "smooth" }), 50);
   }
 
@@ -108,13 +113,14 @@ export function TabProducts({ products, setProducts, wallets }: Props) {
         walletId: form.walletId,
         tags: form.tags.length > 0 ? form.tags : undefined,
         imageDataUrl: form.imageDataUrl || undefined,
+        group: form.group || currentGroup,
       };
       const updated = [...products, newProduct];
       setProducts(updated);
     } else {
       const updated = products.map(p =>
         p.id === editingId
-          ? { ...p, name: form.name, price, walletId: form.walletId, tags: form.tags.length > 0 ? form.tags : undefined, imageDataUrl: form.imageDataUrl || undefined }
+          ? { ...p, name: form.name, price, walletId: form.walletId, tags: form.tags.length > 0 ? form.tags : undefined, imageDataUrl: form.imageDataUrl || undefined, group: form.group || currentGroup }
           : p
       );
       setProducts(updated);
@@ -137,6 +143,14 @@ export function TabProducts({ products, setProducts, wallets }: Props) {
       <div style={{ padding: "4px 0" }}>
         <div style={{ fontSize: 20, fontWeight: 700, color: "#f0c0f0", marginBottom: 16, letterSpacing: "0.05em" }}>
           🛍️ 商品
+        </div>
+
+        {/* 商品グループ */}
+        <div style={{ ...cardStyle, padding: "14px 16px" }}>
+          <div style={{ fontSize: 13, color: "rgba(220,180,220,0.8)", marginBottom: 8 }}>
+            商品グループ（イベントごとに分けられます）
+          </div>
+          <GroupPicker groups={groups} current={currentGroup} onSelect={g => { setCurrentGroup(g); setEditingId(null); }} onAdd={addGroup} />
         </div>
 
         {/* フォーム（上に表示） */}
@@ -192,6 +206,14 @@ export function TabProducts({ products, setProducts, wallets }: Props) {
               </select>
             </div>
 
+            <div style={{ marginBottom: 14 }}>
+              <label style={labelStyle}>商品グループ</label>
+              <select style={inputStyle} value={form.group || currentGroup}
+                onChange={e => setForm(f => ({ ...f, group: e.target.value }))}>
+                {groups.map(g => <option key={g} value={g}>{g}</option>)}
+              </select>
+            </div>
+
             <div style={{ marginBottom: 20 }}>
               <label style={labelStyle}>商品タグ（3つまで）</label>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
@@ -233,7 +255,7 @@ export function TabProducts({ products, setProducts, wallets }: Props) {
         {/* 商品一覧 */}
         <div style={cardStyle}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-            <div style={{ fontSize: 17, fontWeight: 700, color: "#f0c0f0" }}>登録済み商品</div>
+            <div style={{ fontSize: 17, fontWeight: 700, color: "#f0c0f0" }}>{currentGroup}の商品（{shownProducts.length}）</div>
             {!editingId && (
               <button onClick={openNew} style={{
                 padding: "10px 18px", borderRadius: 10, fontSize: 15, fontWeight: 700,
@@ -244,13 +266,13 @@ export function TabProducts({ products, setProducts, wallets }: Props) {
             )}
           </div>
 
-          {products.length === 0 ? (
+          {shownProducts.length === 0 ? (
             <div style={{ fontSize: 16, color: "rgba(200,160,200,0.6)", textAlign: "center", padding: "20px 0" }}>
-              まだ商品が登録されていません
+              このグループにはまだ商品がありません
             </div>
           ) : (
             <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
-              {[...products].reverse().map(p => (
+              {[...shownProducts].reverse().map(p => (
                 <li key={p.id} style={{
                   display: "flex", alignItems: "center", gap: 12, marginBottom: 12,
                   background: "rgba(255,255,255,0.04)",

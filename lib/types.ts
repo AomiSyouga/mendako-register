@@ -28,6 +28,7 @@ export type Sale = {
   walletId: string;
   cashReceived?: number;
   productId?: string;
+  productName?: string;      // 記録時の商品名（商品を消しても履歴に残すため）
   // ↓ 追加
   sessionId?: string;        // 同じ会計をグループ化するID
   originalAmount?: number;   // 値引き前の金額
@@ -86,7 +87,10 @@ export type Product = {
   walletId: string;
   tags?: ProductTag[];
   imageDataUrl?: string;
+  group?: string;            // 商品グループ（未設定は DEFAULT_PRODUCT_GROUP 扱い）
 };
+
+export const DEFAULT_PRODUCT_GROUP = "本庄クラフト";
 
 export const DEFAULT_WALLETS: Wallet[] = [
   { id: "wallet_1", name: "自分" },
